@@ -8,12 +8,14 @@ OPCbase 的技术架构要同时满足四件事：
 2. 面向开发者友好：SDK 简洁，CLI 清晰，生成代码可读。
 3. 面向生产友好：数据库迁移、权限、发布和回滚可治理。
 4. 面向未来开放：底层 provider 可替换，不锁死在 Supabase。
+5. 面向成本可控：代码生成、文件修改、依赖安装、测试和构建默认在本地执行，云端避免承担长期高频磁盘 IO。
 
 ## 2. 总体架构
 
 ```mermaid
 flowchart TD
   User["OPC 用户 / AI Agent"] --> Spec["App Spec"]
+  User --> LocalAgent["Local Tool Client"]
   Spec --> Core["@opc/core"]
   Core --> Codegen["@opc/codegen"]
   Core --> Adapter["Provider Adapter"]
@@ -33,6 +35,14 @@ flowchart TD
   Client --> Runtime["OPC Runtime API"]
   Server --> Runtime
   Runtime --> Supabase
+
+  Console["Cloud Console"] --> Task["Structured Tasks"]
+  Task --> LocalAgent
+  LocalAgent --> Spec
+  LocalAgent --> Codegen
+  LocalAgent --> Git["Git / Local Workspace"]
+  LocalAgent --> Manifest["Release Manifest"]
+  Manifest --> Console
 ```
 
 ## 3. 核心概念
@@ -80,6 +90,29 @@ await opc.data.customer.create({ name: 'Alice' })
 await opc.storage.image.upload(file)
 ```
 
+### 3.4 Local Tool Client
+
+Local Tool Client 是本地代码执行层。它可以先以 CLI + local daemon 形式存在，后续演进为桌面客户端。
+
+它解决的问题：
+
+- AI 代码修改会产生大量文件读写，本地磁盘更适合承接。
+- 依赖安装、构建缓存、测试、lint、类型检查在本地执行更低成本。
+- 用户代码和密钥默认不需要完整上传到云端。
+- 云端只做任务编排、版本记录、协同和发布控制。
+
+职责：
+
+- workspace discovery。
+- App Spec 修改。
+- codegen 文件写入。
+- package install。
+- test/build/lint/typecheck。
+- Git diff/commit。
+- local preview。
+- release manifest 生成。
+- cloud task sync。
+
 ## 4. 分层设计
 
 ### 4.1 产品层
@@ -88,6 +121,7 @@ await opc.storage.image.upload(file)
 
 - Console。
 - CLI。
+- Local Tool Client。
 - Templates。
 - Examples。
 
@@ -128,6 +162,7 @@ await opc.storage.image.upload(file)
 - Server runtime。
 - Edge function runtime。
 - CLI runtime。
+- Local agent runtime。
 
 ## 5. App Spec v0.1 草案
 
@@ -328,7 +363,83 @@ opc db diff --json
 opc generate --explain
 ```
 
-## 9. 版本模型
+## 9. 本地与云端协同架构
+
+### 9.1 核心原则
+
+云端是 control plane，本地是 code data plane。
+
+云端负责：
+
+- 用户和团队。
+- 项目注册表。
+- App Spec 快照。
+- AI 任务计划。
+- 发布记录。
+- 账单。
+- 远端 preview 编排。
+- 日志和监控聚合。
+
+本地负责：
+
+- 文件 IO。
+- 代码生成。
+- 依赖安装。
+- 测试、构建、lint、typecheck。
+- Git diff 和 commit。
+- 本地 Supabase。
+- 本地 preview。
+
+### 9.2 同步协议
+
+推荐使用 task + manifest，而不是同步整个工作区。
+
+```txt
+Cloud Console
+  -> creates task
+  -> local agent pulls task
+  -> local agent executes in workspace
+  -> local agent creates diff and manifest
+  -> user approves
+  -> local agent commits/pushes or uploads artifact metadata
+  -> cloud records release
+```
+
+### 9.3 Task 模型
+
+```ts
+export type LocalTask = {
+  id: string
+  appId: string
+  type: 'generate' | 'migrate' | 'test' | 'build' | 'preview' | 'release'
+  input: unknown
+  requiresApproval: boolean
+  allowedCommands?: string[]
+}
+```
+
+### 9.4 安全边界
+
+- 云端不能默认执行任意本地 shell。
+- 本地 agent 只接受 allowlist task。
+- 破坏性文件变更需要用户确认。
+- `.env`、密钥、私有配置默认不上传。
+- 只上传必要 diff、manifest、日志摘要和 artifact metadata。
+- 项目 link 使用短期 token 或设备授权。
+
+### 9.5 为什么不用全云端工作区作为默认方案
+
+全云端工作区适合演示和临时 sandbox，但不适合作为默认路径：
+
+- 文件 IO、node_modules、构建缓存、测试缓存消耗大。
+- 多租户隔离和安全成本高。
+- 用户代码和密钥上云会增加信任门槛。
+- 大量 AI 文件读写会放大服务器磁盘和队列压力。
+- 本地 IDE、Git、调试工具和私有网络资源难以完整复刻。
+
+因此 OPCbase 默认 local-first，云端 sandbox 只作为可选能力。
+
+## 10. 版本模型
 
 ### 9.1 Release Manifest
 
@@ -353,7 +464,7 @@ opc generate --explain
 - env。
 - provider config。
 
-## 10. 测试策略
+## 11. 测试策略
 
 ### 10.1 单元测试
 
@@ -380,12 +491,13 @@ opc generate --explain
 - 登录。
 - 完成 CRUD。
 
-## 11. 安全设计
+## 12. 安全设计
 
 ### 11.1 密钥边界
 
 - anon key 可在浏览器使用。
 - service role key 只能在 server/CLI 使用。
+- 本地 agent 设备 token 需要可撤销。
 - 微信 app secret 只能在 server function 使用。
 
 ### 11.2 权限默认值
@@ -401,7 +513,7 @@ opc generate --explain
 - 支持备份提示。
 - 支持 migration dry run。
 
-## 12. 多端架构预留
+## 13. 多端架构预留
 
 一期只做 Web，但模型需要预留多端：
 
@@ -420,7 +532,7 @@ App Spec
 - 微信登录需要 server adapter。
 - 文件上传需要 provider capability check。
 
-## 13. 未来 provider adapter
+## 14. 未来 provider adapter
 
 ### 13.1 Cloudflare Adapter
 
@@ -448,16 +560,16 @@ App Spec
 - MinIO。
 - 自建 auth。
 
-## 14. 关键技术判断
+## 15. 关键技术判断
 
-### 14.1 为什么不是直接封装 Supabase SDK
+### 15.1 为什么不是直接封装 Supabase SDK
 
 薄封装无法解决 AI 时代的核心问题。OPCbase 需要解决的是 App Spec、权限、迁移、版本、发布和多端交付。
 
-### 14.2 为什么先用 Supabase
+### 15.2 为什么先用 Supabase
 
 Supabase 已经提供 Postgres、Auth、Storage、Edge Functions、Realtime、instant APIs 等成熟能力，适合作为第一底座。
 
-### 14.3 为什么先做 CLI 而不是 Console
+### 15.3 为什么先做 CLI 和本地客户端，而不是先做完整 Console
 
-CLI 更快打通闭环，也更适合 AI Agent 操作。Console 是后续产品化入口，但不是一期的核心风险。
+CLI 和本地客户端更快打通闭环，也更适合 AI Agent 操作。代码生成和文件修改天然是高频本地 IO，先做本地执行层可以避免云端承担过重的磁盘、缓存、隔离和成本压力。Console 是后续产品化入口，但不是一期的核心风险。

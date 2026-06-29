@@ -12,6 +12,7 @@
 - Supabase Adapter 可以把 App Spec 编译成可用的后端资源。
 - SDK 可以屏蔽底层工程复杂度。
 - CLI 可以让版本、迁移和发布流程可控。
+- 本地工具客户端可以承接高频文件 IO、依赖安装、测试、构建和 Git diff，云端只做任务、协同、版本和发布控制面。
 
 ## 2. 一期用户故事
 
@@ -212,7 +213,36 @@ opc doctor
 - 新用户可以跟随 README 在 30 分钟内跑起 demo。
 - `opc doctor` 能发现缺少 Supabase URL、anon key、service role key 等配置。
 
-### 3.8 Web 模板 v0.1
+### 3.8 Local Tool Client v0.1
+
+一期先不做完整桌面客户端，先以 CLI + local daemon 的形式验证本地/云端协同。
+
+交付内容：
+
+- 本地工作区识别。
+- 本地任务执行协议草案。
+- 本地文件修改、代码生成、测试、构建统一入口。
+- 与云端 Console 的 project link 设计。
+- release manifest 本地生成。
+- Git diff 和 commit 前检查。
+
+一期命令草案：
+
+```bash
+opc local start
+opc local link
+opc local status
+opc local run <task-id>
+```
+
+验收标准：
+
+- 所有代码生成和文件修改默认发生在本地。
+- 云端任务只能以结构化 task 形式下发，不能直接执行任意 shell。
+- 本地客户端可以输出 task 执行日志、diff 和 release manifest。
+- 方案文档明确云端不默认保存完整代码仓库。
+
+### 3.9 Web 模板 v0.1
 
 交付内容：
 
@@ -229,7 +259,7 @@ opc doctor
 - 预约、CRM、内容管理 3 个示例都能基于同一模板跑通。
 - 页面代码可读，可被 AI 修改。
 
-### 3.9 示例应用
+### 3.10 示例应用
 
 必须完成：
 
@@ -247,6 +277,7 @@ opc doctor
 ## 4. 一期明确不做
 
 - 完整云端 Console。
+- 完整桌面客户端。
 - 可视化拖拽搭建器。
 - 多 provider。
 - 小程序正式发布。
@@ -344,10 +375,13 @@ opc doctor
 - `opc generate`
 - `opc migrate`
 - `opc doctor`
+- local daemon 原型。
+- 本地/云端任务协议草案。
 
 产出：
 
 - `packages/cli`
+- `packages/local-agent`
 - 本地 demo 可跑通
 
 ### 第 9 到 10 周：Web 模板
@@ -390,6 +424,8 @@ opc doctor
 - [ ] Web 管理后台可运行。
 - [ ] 至少 3 个示例应用可运行。
 - [ ] `opc doctor` 能发现关键配置问题。
+- [ ] local daemon 原型可以在本地执行结构化任务并生成 diff。
+- [ ] 文档明确本地执行层和云端控制面的边界。
 - [ ] README 能让种子用户独立跑通。
 
 ## 8. 一期关键决策

@@ -16,6 +16,8 @@ OPCbase 的愿景是成为 AI 时代 OPC 工作者的应用基础设施。它不
 
 最终形态是 SDK + CLI + Runtime + Console + Template Marketplace。
 
+同时，OPCbase 需要采用 local-first 的工程执行模型。云端 Console 负责账号、协同、AI 任务、版本、发布和账单，本地工具客户端负责高频代码 IO、依赖安装、测试、构建、Git diff 和本地预览。这样可以降低云端服务器磁盘 IO、构建缓存、租户隔离和成本压力，也更符合开发者对代码所有权和隐私的预期。
+
 ## 2. 战略路线
 
 ### 阶段 0：概念验证
@@ -41,6 +43,7 @@ OPCbase 的愿景是成为 AI 时代 OPC 工作者的应用基础设施。它不
 - `@opc/client`
 - `@opc/adapter-supabase`
 - `@opc/cli`
+- `@opc/local-agent`
 - Next.js Web 模板
 - 3 个示例应用
 
@@ -105,6 +108,7 @@ opcbase/
     client/
     server/
     cli/
+    local-agent/
     adapter-supabase/
     codegen/
     auth/
@@ -191,7 +195,24 @@ opcbase/
 - 本地开发。
 - 发布和回滚命令。
 
-### 4.6 `packages/codegen`
+### 4.6 `packages/local-agent`
+
+职责：
+
+- 作为本地工具客户端的执行核心。
+- 管理本地 workspace。
+- 执行文件读写、代码生成、依赖安装、测试、构建。
+- 与云端 Console 建立安全连接。
+- 接收结构化任务并在本地执行。
+- 生成 diff、日志、release manifest。
+
+不做：
+
+- 不默认上传完整代码仓库。
+- 不允许云端绕过用户确认执行任意命令。
+- 不保存云端明文密钥。
+
+### 4.7 `packages/codegen`
 
 职责：
 
@@ -200,7 +221,7 @@ opcbase/
 - SDK 类型生成。
 - server function scaffold。
 
-### 4.7 `apps/console`
+### 4.8 `apps/console`
 
 职责：
 
@@ -280,7 +301,24 @@ opcbase/
 
 - 新项目能从零跑通。
 
-### M6：Web template
+### M6：Local Agent
+
+交付：
+
+- local daemon 原型。
+- project link。
+- task pull 或 WebSocket 通道。
+- task allowlist。
+- 本地 diff 输出。
+- release manifest 上传草案。
+
+验收：
+
+- 云端可以创建结构化任务，本地 agent 可以拉取并执行。
+- 代码生成和文件 IO 发生在本地。
+- 用户可以看到并确认 diff。
+
+### M7：Web template
 
 交付：
 
@@ -331,10 +369,16 @@ opcbase/
 
 ### Sprint 7
 
+- local daemon。
+- 云端任务协议。
+- 本地 diff 和 release manifest。
+
+### Sprint 8
+
 - Web template。
 - CRUD 页面。
 
-### Sprint 8
+### Sprint 9
 
 - 示例应用。
 - 文档和 alpha release。
@@ -363,6 +407,7 @@ opcbase/
 - 用户手写代码和生成代码尽量分离。
 - 支持 dry run。
 - 支持 diff。
+- 高频文件 IO 默认在本地工作区执行，不在云端长期挂载完整仓库。
 
 ### 8.2 数据库变更规则
 
@@ -388,6 +433,15 @@ opcbase/
   - generated assets
 - 回滚时需要识别数据库是否可逆。
 
+### 8.5 本地/云端协同规则
+
+- 云端是控制面，负责用户、项目、任务、版本、发布和账单。
+- 本地是代码数据面，负责文件、依赖、测试、构建、Git 和本地预览。
+- 云端下发结构化 task，不直接下发任意 shell。
+- 本地执行前应有 task allowlist 和用户确认。
+- 本地只上传必要的 App Spec、diff、manifest、日志和 artifact。
+- 密钥优先保存在本地安全存储或用户配置的云端 secret manager。
+
 ## 9. 产品交付路线
 
 ### v0.1 alpha
@@ -406,6 +460,7 @@ opcbase/
 
 - 微信登录。
 - 基础 Console。
+- 本地工具客户端和云端 Console 协同。
 - 发布记录。
 - 模板复用。
 
@@ -474,6 +529,17 @@ opcbase/
 - 先服务高痛点用户。
 - 通过模板和托管服务逐步收费。
 
+### 10.5 云端 IO 成本风险
+
+风险：如果所有 AI 代码生成、文件修改、依赖安装、测试和构建都放在云端，服务器磁盘 IO、缓存隔离、任务排队和租户安全成本会迅速上升。
+
+对策：
+
+- 采用 local-first。
+- 一期先做 CLI + local daemon。
+- 云端只保存必要的 metadata、manifest、diff 和 artifact。
+- 对需要云端构建的场景采用短生命周期 sandbox，而不是长期云端工作区。
+
 ## 11. 项目管理方式
 
 建议用以下 artifacts 管理：
@@ -491,6 +557,7 @@ opcbase/
 2. 写 `packages/core` 的 App Spec 类型。
 3. 写 `examples/booking-app/opc.app.ts`。
 4. 写 Supabase migration generator 原型。
-5. 跑通本地 Supabase。
-6. 生成第一个 Next.js CRUD 页面。
-7. 找 3 个 OPC 用户验证：他们是否愿意用这个方式搭第一个产品。
+5. 设计 local-agent 的任务协议。
+6. 跑通本地 Supabase。
+7. 生成第一个 Next.js CRUD 页面。
+8. 找 3 个 OPC 用户验证：他们是否愿意用这个方式搭第一个产品。
